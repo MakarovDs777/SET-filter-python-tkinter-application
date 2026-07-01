@@ -2,8 +2,8 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 import os
 
-# Глобальная переменная для хранения уникальных чисел
-unique_numbers = []
+# Глобальная переменная для хранения уникальных токенов
+unique_tokens = []
 
 
 def setup_clipboard_bindings(widget):
@@ -45,34 +45,50 @@ def setup_clipboard_bindings(widget):
     widget.bind("<Control-Button-1>", show_menu)  # для macOS
 
 
-def parse_numbers_from_file(filepath):
+def parse_tokens_from_file(filepath):
     """
-    Читает файл, извлекает все числа, разделённые пробелами/переводами строк.
-    Возвращает список целых чисел.
+    Читает файл, извлекает все токены, разделённые пробелами/переводами строк.
+    Возвращает список строк (токенов). Принимает и числа, и символы, и слова.
     """
     with open(filepath, "r", encoding="utf-8") as f:
         text = f.read()
 
+    # Разбиваем по любым пробельным символам (пробел, табуляция, перевод строки)
     parts = text.split()
+    return parts
+
+
+def get_unique_sorted(tokens):
+    """
+    Возвращает отсортированный список уникальных токенов (SET-фильтрация).
+    Сортировка: сначала числа по значению, затем строки по алфавиту.
+    """
     numbers = []
-    for i, p in enumerate(parts, start=1):
+    strings = []
+
+    for t in tokens:
         try:
-            numbers.append(int(p))
+            # Пробуем преобразовать в float для числовой сортировки
+            num = float(t)
+            # Если число целое, храним как int для красивого вывода
+            if num == int(num):
+                numbers.append(int(num))
+            else:
+                numbers.append(num)
         except ValueError:
-            raise ValueError(f"Токен #{i} не является числом: '{p}'")
-    return numbers
+            strings.append(t)
 
+    # Уникальные числа (сортируем по значению)
+    unique_numbers = sorted(set(numbers), key=lambda x: (isinstance(x, str), x))
+    # Уникальные строки (сортируем по алфавиту, case-insensitive)
+    unique_strings = sorted(set(strings), key=str.lower)
 
-def get_unique_sorted(numbers):
-    """
-    Возвращает отсортированный список уникальных чисел (SET-фильтрация).
-    """
-    return sorted(set(numbers))
+    return unique_numbers, unique_strings
 
 
 def load_and_filter():
-    """Открывает файл, извлекает числа, фильтрует уникальные (SET) и заполняет табло."""
-    global unique_numbers
+    """Открывает файл, извлекает токены, фильтрует уникальные (SET) и заполняет табло."""
+    global unique_tokens
 
     path = filedialog.askopenfilename(
         filetypes=[("Text files", "*.txt"), ("All files", "*.*")]
@@ -81,34 +97,51 @@ def load_and_filter():
         return
 
     try:
-        numbers = parse_numbers_from_file(path)
+        tokens = parse_tokens_from_file(path)
     except Exception as e:
         messagebox.showerror("Ошибка", f"Не удалось прочитать файл: {e}")
         return
 
-    if not numbers:
-        messagebox.showwarning("Пусто", "Файл не содержит чисел.")
+    if not tokens:
+        messagebox.showwarning("Пусто", "Файл не содержит токенов.")
         return
 
-    # SET-фильтрация: только уникальные, без повторов
-    unique_numbers = get_unique_sorted(numbers)
+    # SET-фильтрация: только уникальные значения
+    unique_numbers, unique_strings = get_unique_sorted(tokens)
+    unique_tokens = unique_numbers + unique_strings
 
     # Вывод в табло
     text_widget.config(state="normal")
     text_widget.delete("1.0", tk.END)
 
-    # Выводим числа через пробел, по 20 чисел в строке для читаемости
-    chunk_size = 20
     lines = []
-    for i in range(0, len(unique_numbers), chunk_size):
-        chunk = unique_numbers[i : i + chunk_size]
-        lines.append(" ".join(str(n) for n in chunk))
+
+    if unique_numbers:
+        chunk_size = 15
+        for i in range(0, len(unique_numbers), chunk_size):
+            chunk = unique_numbers[i : i + chunk_size]
+            lines.append("  ".join(str(n) for n in chunk))
+        lines.append("")
+
+    if unique_strings:
+        chunk_size = 10
+        for i in range(0, len(unique_strings), chunk_size):
+            chunk = unique_strings[i : i + chunk_size]
+            lines.append("  ".join(chunk))
+        lines.append("")
+
+    if not lines:
+        lines.append("(нет данных)")
+
     text_widget.insert("1.0", "\n".join(lines))
 
     # Статистика
+    total_unique = len(unique_numbers) + len(unique_strings)
+    duplicates_removed = len(tokens) - total_unique
     status_var.set(
-        f"Загружено чисел: {len(numbers)} | Уникальных: {len(unique_numbers)} | "
-        f"Удалено дубликатов: {len(numbers) - len(unique_numbers)}"
+        f"Загружено токенов: {len(tokens)} | Уникальных: {total_unique} "
+        f"(чисел: {len(unique_numbers)}, строк: {len(unique_strings)}) | "
+        f"Удалено дубликатов: {duplicates_removed}"
     )
 
     # Автосохранение на рабочий стол
@@ -117,9 +150,9 @@ def load_and_filter():
 
 def auto_save_to_desktop():
     """Автоматически сохраняет результат на рабочий стол."""
-    global unique_numbers
+    global unique_tokens
 
-    if not unique_numbers:
+    if not unique_tokens:
         return
 
     desktop = os.path.join(os.path.expanduser("~"), "Desktop")
@@ -127,14 +160,13 @@ def auto_save_to_desktop():
     if not os.path.exists(desktop):
         desktop = os.path.join(os.path.expanduser("~"), "Рабочий стол")
 
-    filename = os.path.join(desktop, "уникальные_числа.txt")
+    filename = os.path.join(desktop, "уникальные_токены.txt")
 
     try:
         with open(filename, "w", encoding="utf-8") as f:
-            # Сохраняем числа через пробел в одну строку
-            f.write(" ".join(str(n) for n in unique_numbers))
+            f.write(" ".join(str(t) for t in unique_tokens))
         status_var.set(
-            status_var.get() + f" | Сохранено на рабочий стол: уникальные_числа.txt"
+            status_var.get() + f" | Сохранено на рабочий стол: уникальные_токены.txt"
         )
     except Exception as e:
         messagebox.showerror("Ошибка", f"Не удалось сохранить на рабочий стол:\n{e}")
@@ -150,7 +182,7 @@ def save_text_to_file():
     file_path = filedialog.asksaveasfilename(
         defaultextension=".txt",
         filetypes=[("Text files", "*.txt"), ("All files", "*.*")],
-        title="Сохранить уникальные числа как...",
+        title="Сохранить уникальные токены как...",
     )
     if not file_path:
         return
@@ -165,8 +197,8 @@ def save_text_to_file():
 
 def clear_text():
     """Очищает табло."""
-    global unique_numbers
-    unique_numbers = []
+    global unique_tokens
+    unique_tokens = []
     text_widget.config(state="normal")
     text_widget.delete("1.0", tk.END)
     status_var.set("Готов")
@@ -174,7 +206,7 @@ def clear_text():
 
 # --- GUI ---
 root = tk.Tk()
-root.title("SET-фильтр: выделение уникальных чисел без повторов")
+root.title("SET-фильтр: выделение уникальных токенов (числа + символы)")
 root.geometry("900x650")
 
 # --- Верхняя панель ---
@@ -182,7 +214,7 @@ top_frame = tk.Frame(root)
 top_frame.pack(fill=tk.X, padx=8, pady=6)
 
 load_btn = tk.Button(
-    top_frame, text="Загрузить файл с числами", command=load_and_filter
+    top_frame, text="Загрузить файл с токенами", command=load_and_filter
 )
 load_btn.pack(side=tk.LEFT, padx=(0, 6))
 
@@ -222,9 +254,9 @@ status_bar.pack(fill=tk.X, padx=0, pady=0)
 hint = tk.Label(
     root,
     text=(
-        "Загрузите текстовый файл с числами через пробел. "
-        "Программа выделит все уникальные числа (SET-фильтр) и автоматически сохранит "
-        "результат на рабочий стол в файл «уникальные_числа.txt»."
+        "Загрузите текстовый файл с любыми токенами (числа, слова, символы) через пробел. "
+        "Программа выделит все уникальные значения (SET-фильтр) и автоматически сохранит "
+        "результат на рабочий стол в файл «уникальные_токены.txt»."
     ),
     anchor="w",
     font=("Segoe UI", 9),
